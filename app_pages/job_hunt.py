@@ -219,33 +219,41 @@ if submit_clicked:
         live_container = st.container(border=True)
         with live_container:
             st.subheader("Live agent execution", icon=":material/timeline:")
+            phase_notice = st.empty()
+            phase_notice.info(
+                "Supervisor and parallel portal scouts are querying Groq (`openai/gpt-oss-120b`). "
+                "A full campaign typically takes 45–120 seconds.",
+                icon=":material/hourglass_top:",
+            )
             try:
                 t_start = time.perf_counter()
-                graph = build_remote_hunt_graph(
-                    groq_override=st.session_state.groq_api_key_override
-                )
+                with st.spinner("Executing multi-agent workflow..."):
+                    graph = build_remote_hunt_graph(
+                        groq_override=st.session_state.groq_api_key_override
+                    )
 
-                for update in graph.stream(initial_state, stream_mode="updates"):
-                    for node_name, delta in update.items():
-                        for k, v in delta.items():
-                            if k in ("trace", "portal_findings") and isinstance(v, list):
-                                accumulated[k] = accumulated.get(k, []) + v
+                    for update in graph.stream(initial_state, stream_mode="updates"):
+                        for node_name, delta in update.items():
+                            for k, v in delta.items():
+                                if k in ("trace", "portal_findings") and isinstance(v, list):
+                                    accumulated[k] = accumulated.get(k, []) + v
+                                else:
+                                    accumulated[k] = v
+
+                            node_traces = delta.get("trace", [])
+                            if node_traces:
+                                for entry in node_traces:
+                                    label = (
+                                        f"{entry['agent']} · {entry['pattern']} "
+                                        f"({entry['duration_s']}s)"
+                                    )
+                                    with st.status(label, type="step", state="complete"):
+                                        st.write(entry["detail"])
                             else:
-                                accumulated[k] = v
+                                with st.status(f"Completed {node_name}", type="step", state="complete"):
+                                    st.write(f"Node `{node_name}` finished.")
 
-                        node_traces = delta.get("trace", [])
-                        if node_traces:
-                            for entry in node_traces:
-                                label = (
-                                    f"{entry['agent']} · {entry['pattern']} "
-                                    f"({entry['duration_s']}s)"
-                                )
-                                with st.status(label, type="step", state="complete"):
-                                    st.write(entry["detail"])
-                        else:
-                            with st.status(f"Completed {node_name}", type="step", state="complete"):
-                                st.write(f"Node `{node_name}` finished.")
-
+                phase_notice.empty()
                 total_elapsed = round(time.perf_counter() - t_start, 2)
                 st.status(
                     f"Campaign finished in {total_elapsed}s",
